@@ -82,24 +82,32 @@ cmd-shift-tab = 'exec-and-forget aerospace list-workspaces --all | aerospace wor
 alt-tab = 'exec-and-forget aerospace list-workspaces --all | aerospace workspace --wrap-around --stdin next'
 alt-shift-tab = 'exec-and-forget aerospace list-workspaces --all | aerospace workspace --wrap-around --stdin prev'
 
-# focus workspace; 1/2 are the named brave/chat workspaces
-cmd-1 = 'workspace brave'
-cmd-2 = 'workspace chat'
+# focus workspace; 9/0 are the named brave/chat workspaces
+cmd-1 = 'workspace 1'
+cmd-2 = 'workspace 2'
 cmd-3 = 'workspace 3'
 cmd-4 = 'workspace 4'
 cmd-5 = 'workspace 5'
 cmd-6 = 'workspace 6'
+cmd-7 = 'workspace 7'
+cmd-8 = 'workspace 8'
+cmd-9 = 'workspace brave'
+cmd-0 = 'workspace chat'
 
-# send window to workspace and follow; 1/2 mirror the cmd-1/cmd-2 focus bindings
-cmd-shift-1 = 'move-node-to-workspace --focus-follows-window brave'
-cmd-shift-2 = 'move-node-to-workspace --focus-follows-window chat'
+# send window to workspace and follow; 9/0 mirror the cmd-9/cmd-0 focus bindings
+cmd-shift-1 = 'move-node-to-workspace --focus-follows-window 1'
+cmd-shift-2 = 'move-node-to-workspace --focus-follows-window 2'
 cmd-shift-3 = 'move-node-to-workspace --focus-follows-window 3'
 cmd-shift-4 = 'move-node-to-workspace --focus-follows-window 4'
 cmd-shift-5 = 'move-node-to-workspace --focus-follows-window 5'
 cmd-shift-6 = 'move-node-to-workspace --focus-follows-window 6'
+cmd-shift-7 = 'move-node-to-workspace --focus-follows-window 7'
+cmd-shift-8 = 'move-node-to-workspace --focus-follows-window 8'
+cmd-shift-9 = 'move-node-to-workspace --focus-follows-window brave'
+cmd-shift-0 = 'move-node-to-workspace --focus-follows-window chat'
 
-# "create space, move window, follow" (skhd: shift + cmd - z) → first unused workspace 3-10
-cmd-shift-z = 'exec-and-forget all="$(aerospace list-workspaces --all)"; for i in $(seq 3 10); do echo "$all" | grep -qx "$i" || { aerospace move-node-to-workspace --focus-follows-window "$i"; break; }; done'
+# "create space, move window, follow" (skhd: shift + cmd - z) → first unused workspace 1-8
+cmd-shift-z = 'exec-and-forget all="$(aerospace list-workspaces --all)"; for i in $(seq 1 8); do echo "$all" | grep -qx "$i" || { aerospace move-node-to-workspace --focus-follows-window "$i"; break; }; done'
 
 # terminal (skhd: ctrl - return)
 ctrl-enter = 'exec-and-forget open -na kitty --args --directory "$HOME"'
