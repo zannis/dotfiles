@@ -96,8 +96,9 @@ printf '%s' "$INTENT" | ~/.claude/skills/codex-review/scripts/codex-review.sh \
 
 The script assembles the delta from the merge-base of `--base` through the
 **working tree** (committed + uncommitted + untracked), excluding lockfiles and
-generated/vendored paths — which it discloses to codex by name so nothing is
-silently omitted. It prints the findings JSON path on stdout
+generated/vendored paths, and always secret-looking files (`.env*`, keys,
+credentials) — which it discloses to codex and on stderr by name so nothing is
+silently omitted. Binary files and included untracked files are listed too. It prints the findings JSON path on stdout
 (`schemas/findings.schema.json`); codex's event stream goes to a log file, not
 your context.
 
@@ -195,10 +196,12 @@ proxy for risk.
 
 ## Trust assumption
 
-This reviews your own branch's diff. The diff is embedded in codex's prompt as
-untrusted data and codex runs in a read-only sandbox, so a malicious diff cannot
-modify your repo — but it could still try to skew the review. This is a tool for
-reviewing your own work, not a sandbox for reviewing untrusted third-party PRs.
+The diff is embedded in codex's prompt as untrusted data behind per-run random
+delimiters. Codex runs in a read-only sandbox from an empty directory, so the
+reviewed repo's `AGENTS.md`, `.codex/` config and skills are never loaded, and
+`.gitattributes` cannot hide content. A malicious diff cannot modify your repo,
+but it could still try to skew the review, and codex can read files on disk. Do
+not treat this as a sandbox for hostile third-party PRs.
 
 ## What this skill does NOT do
 
