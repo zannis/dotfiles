@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "One-paragraph overall assessment of the change or plan against the stated intent."
+    },
+    "findings": {
+      "type": "array",
+      "description": "Actionable issues. Empty array means the work meets the stated intent with no actionable concerns.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "severity", "confidence", "title", "file", "line", "rationale", "suggestion"],
+        "properties": {
+          "id": { "type": "string", "description": "Stable identifier, e.g. F1, F2." },
+          "kind": {
+            "type": "string",
+            "enum": ["defect", "risk", "alternative", "question"],
+            "description": "defect = verifiably wrong; risk = hazard that may not fire; alternative = a different approach worth considering; question = intent genuinely unclear. One alternative per finding, never bundled."
+          },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "nit"] },
+          "confidence": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": "How sure you are the finding is real. Be honest; a low-confidence finding is useful when labelled as one."
+          },
+          "title": { "type": "string", "description": "Short summary of the issue." },
+          "file": { "type": "string", "description": "Repo-relative path, or the plan path in plan mode." },
+          "line": { "type": ["integer", "null"], "description": "1-based line number, or null if not applicable." },
+          "rationale": { "type": "string", "description": "Why this matters, tied to intent/correctness. Quote the exact code or plan text it depends on." },
+          "suggestion": { "type": ["string", "null"], "description": "Concrete change that would resolve it, or null." }
+        }
+      }
+    }
+  }
+}
