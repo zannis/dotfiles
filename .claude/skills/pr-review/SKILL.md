@@ -20,8 +20,10 @@ explicit user approval via a selectable options prompt.
   `gh api repos/<o>/<r>/pulls/<N>/reviews` for my prior reviews.
   - **First round**: no prior state.
   - **Follow-up**: load the memory file. It lists posted findings, withheld
-    nits, and disputed items — the disputed/withheld lists must NEVER be
-    re-flagged (see PR #653 lesson: long disputed list, never re-flag).
+    nits, withheld plausible findings, and disputed items — the disputed and
+    withheld-nit lists must NEVER be re-flagged (see PR #653 lesson: long
+    disputed list, never re-flag). A withheld plausible finding may be
+    promoted to confirmed when a PoC reproduces it on the new head.
 
 ## 2. Worktree (predictable, reused across rounds)
 
@@ -60,7 +62,8 @@ explicit user approval via a selectable options prompt.
   codex might miss — §3b says how.
 - Follow-up rounds: additionally diff against the previously reviewed head
   SHA (from the memory file) and verify each previously-posted finding is
-  actually fixed — do not take the PR description's word for it.
+  actually fixed — do not take the PR description's word for it. For a
+  confirmed finding, re-run its saved PoC on the new head: it must now pass.
 
 ## 3b. Own pass, structured by OCR (default on; `--no-ocr` turns it off)
 
@@ -87,9 +90,46 @@ against the real code.
 
 For every codex finding AND my own: verify against the real code (read the
 macro/helper/callee it implicates) before it may appear in a draft comment.
-Classify each: **agree** (with severity), **nit**, **dispute** (with
-reasoning), or **needs-user-call**. Drop anything that doesn't survive
-verification; carry disputes into the output rather than silently dropping.
+Classify each:
+
+| Tag | Meaning | Posted? | Moves verdict? |
+|---|---|---|---|
+| **confirmed** | A PoC ran against the PR head and demonstrated the issue | yes | yes |
+| **plausible** | Survived the code read, but no PoC reproduced it | only if severity is critical/high | no |
+| **nit** | Style/naming/readability; no behavioral impact | per the comment-selection answer | no |
+| **dispute** | Refuted: the code read or a PoC disproves it (with reasoning) | no, but listed in the triage table | no |
+| **needs-user-call** | Depends on intent only the user can judge | the user decides | the user decides |
+
+Every confirmed/plausible finding gets a severity: **critical**, **high**,
+**medium** or **low**. Drop my own findings that don't survive the code read.
+Codex findings that don't survive become disputes, carried into the output
+rather than silently dropped.
+
+**PoC: what makes a finding confirmed.** A confirmed finding has an artifact
+that ran on the PR head and produced observable evidence:
+
+- a bug: a failing test (preferred) or a script/command whose output shows the
+  wrong behavior; it has to fail on the PR head.
+- an omission (completeness pass): a command whose output proves the gap
+  (e.g. `rg` showing the promised test or guard does not exist, or the
+  untouched sibling still carrying the defect).
+
+A reasoning trace, a code-read walkthrough, or codex's word is not a PoC: a
+finding with only those is plausible. A PoC that passes on the head makes the
+finding plausible at best (re-check it) or disputed.
+
+PoC mechanics:
+
+- Write PoCs inside the review worktree (tests must compile in-crate) and run
+  them. Never commit or push to the PR branch.
+- Save each PoC's source, the exact command, and the trimmed output to
+  `../<repo>-worktrees/pr<N>-review-poc/<finding-id>/`. They get posted with
+  the finding and re-run in follow-up rounds.
+- Only after saving, reset the worktree before the next PoC:
+  `git -C <wt> checkout -- . && git -C <wt> clean -fd` (no `-x`, which would
+  delete the copied `contracts/out`).
+- For a plausible finding, record why no PoC exists (needs prod infra,
+  timing-dependent race, toolchain won't build, …) and what would confirm it.
 
 **Completeness pass** (description vs diff — codex won't catch omissions):
 
@@ -101,24 +141,34 @@ verification; carry disputes into the output rather than silently dropping.
   defect (the #732 pattern — pricer fixed, oracle forgotten), definitions/
   docs sync, metrics/alerts for new failure modes, migration/backfill needs.
 - Anything left out that shouldn't be, flag it as a finding even if the
-  diff itself is flawless.
+  diff itself is flawless. It is tagged confirmed/plausible like any other
+  finding, with the gap-proving command as its PoC.
 
 ## 5. Approval gate (ALWAYS, every round)
 
 Present, in the final message before any posting:
 
-1. A triage table: id, severity, finding, `file:line`, classification, note.
-2. **Verbatim draft comment text** for each proposed inline comment.
+1. A triage table: id, tag, severity, finding, `file:line`, PoC (path +
+   one-line result, or why none), note. Plausible medium/low rows are marked
+   "withheld".
+2. **Verbatim draft comment text** for each proposed inline comment, in the
+   §6 format.
 3. Verified-clean areas (what was checked and passed).
 
 Then `AskUserQuestion`:
 
-- **Question 1 — verdict**: if genuinely torn between resolutions, spread
-  them as separate options (e.g. "APPROVE", "COMMENT", "REQUEST_CHANGES"),
-  each with a one-line rationale, recommended one first with
-  "(Recommended)". If prior round was my CHANGES_REQUESTED and this round is
-  clean, include "Dismiss stale block + APPROVE" (a stale request-changes
-  gates the PR until dismissed — PR #703 lesson).
+- **Question 1 — verdict**: the recommended verdict comes from confirmed
+  findings only:
+  - any confirmed critical/high/medium → **REQUEST_CHANGES**
+  - only confirmed low → **COMMENT**
+  - no confirmed findings → **APPROVE**, even when plausible-high comments
+    are posted.
+
+  Put that one first with "(Recommended)" and list the others as
+  alternatives, each with a one-line rationale. If the prior round was my
+  CHANGES_REQUESTED and this round yields APPROVE, include "Dismiss stale
+  block + APPROVE" (a stale request-changes gates the PR until dismissed —
+  PR #703 lesson).
 - **Question 2 — comment selection**: when nits exist, offer skip options
   ("post all", "substantive only, drop nits", "pick per-comment" via
   multiSelect of the comment ids, "post none").
@@ -131,6 +181,13 @@ only on an actual answer.
 - `gh api repos/<o>/<r>/pulls/<N>/reviews -f commit_id=<headRefOid>
   -f event=<VERDICT> -f body=<summary>` with a `comments[]` entry per
   approved inline comment (`path`, `line` [RIGHT side], `body`).
+- Each comment body opens with its tag and severity, e.g.
+  `**[Confirmed · High]**` or `**[Plausible · Critical]**`.
+  - Confirmed: after the explanation, attach the PoC in a
+    `<details><summary>PoC</summary>` block holding the code, the exact
+    command, and the trimmed output that shows the failure.
+  - Plausible: say it is unconfirmed, why no PoC was possible, and what would
+    confirm or rule it out.
 - Line anchors must be inside the diff; re-check line numbers against the
   head commit right before posting.
 - Follow-up fix-verification notes belong as replies in the existing threads
@@ -139,8 +196,9 @@ only on an actual answer.
 ## 7. Persist round state (memory)
 
 Write/update `pr<N>-<slug>-review-state.md` in the memory directory + one
-index line in `MEMORY.md`: verdict + review id, posted findings, withheld
-nits, disputed list (with reasons), reviewed head SHA, worktree path
+index line in `MEMORY.md`: verdict + review id, posted findings (each with
+tag, severity and PoC path), withheld nits, withheld plausible findings,
+disputed list (with reasons), reviewed head SHA, worktree + PoC paths
 (kept). This file is what makes round N+1 cheap and consistent.
 
 ## Bookkeeping
