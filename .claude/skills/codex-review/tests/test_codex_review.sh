@@ -628,7 +628,7 @@ t_sandbox_denies_secrets() {
   local argsf; argsf="$(mktemp)"
   CODEX_STUB_ARGS_FILE="$argsf" run "$repo" "$INTENT_OK" -- --base main
   local line root; line="$(grep '^exec ' "$argsf")"; root="$(git -C "$repo" rev-parse --show-toplevel)"
-  if printf '%s' "$line" | grep -qF "\"$root/**/.env*\"=\"deny\"" \
+  if printf '%s' "$line" | grep -qF "\"$root/**/*.[pP][eE][mM]\"=\"deny\"" \
      && printf '%s' "$line" | grep -qF '":root"="read"' \
      && printf '%s' "$line" | grep -qF 'default_permissions="codex_review"'; then
     ok "codex sandbox denies reads of secret-looking files"
@@ -644,6 +644,24 @@ t_nested_repo_disclosed
 t_submodule_bump_visible
 t_tracked_diff_failure_fails
 t_sandbox_denies_secrets
+t_non_utf8_untracked_not_truncated() {
+  local repo; repo="$(make_repo)"
+  printf 'caf\xe9\nAFTERSENTINEL\n' > "$repo/latin1.txt"
+  local sf; sf="$(mktemp)"
+  LC_ALL=en_US.UTF-8 CODEX_STUB_STDIN_FILE="$sf" run "$repo" "$INTENT_OK" -- --base main
+  if LC_ALL=C grep -a -q '^+AFTERSENTINEL' "$sf"; then ok "a non-UTF-8 untracked file is not truncated"; else no "non-utf8 (rc=$RC err=$ERR)"; fi
+  rm -f "$sf"
+}
+
+t_glob_metachar_repo_path_rejected() {
+  local repo dir; repo="$(make_repo)"; dir="$(mktemp -d)/a[b]"
+  mv "$repo" "$dir"
+  run "$dir" "$INTENT_OK" -- --base main
+  if [ "$RC" -eq 3 ] && printf '%s' "$ERR" | grep -q 'Repository path'; then ok "a repo path with glob characters is rejected (3)"; else no "glob path (rc=$RC err=$ERR)"; fi
+}
+
+t_non_utf8_untracked_not_truncated
+t_glob_metachar_repo_path_rejected
 t_untrusted_nonce_delimiters
 t_plan_mode_nonce_delimiters
 t_excluded_names_are_untrusted
