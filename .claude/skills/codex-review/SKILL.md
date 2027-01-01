@@ -98,7 +98,8 @@ The script assembles the delta from the merge-base of `--base` through the
 **working tree** (committed + uncommitted + untracked), excluding lockfiles and
 generated/vendored paths, and always secret-looking files (`.env*`, keys,
 credentials) — which it discloses to codex and on stderr by name so nothing is
-silently omitted. Binary files and included untracked files are listed too. It prints the findings JSON path on stdout
+silently omitted. Binary files, nested repositories and included untracked files
+are listed too. It prints the findings JSON path on stdout
 (`schemas/findings.schema.json`); codex's event stream goes to a log file, not
 your context.
 
@@ -199,8 +200,10 @@ proxy for risk.
 The diff is embedded in codex's prompt as untrusted data behind per-run random
 delimiters. Codex runs in a read-only sandbox from an empty directory, so the
 reviewed repo's `AGENTS.md`, `.codex/` config and skills are never loaded, and
-`.gitattributes` cannot hide content. A malicious diff cannot modify your repo,
-but it could still try to skew the review, and codex can read files on disk. Do
+`.gitattributes` and `.gitmodules` cannot hide content. The sandbox also denies
+reads of secret-looking files inside the repo. A malicious diff cannot modify
+your repo, but it could still try to skew the review, secrets hardcoded in
+ordinary source are still sent, and codex can read files outside the repo. Do
 not treat this as a sandbox for hostile third-party PRs.
 
 ## What this skill does NOT do

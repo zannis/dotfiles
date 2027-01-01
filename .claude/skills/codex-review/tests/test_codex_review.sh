@@ -361,11 +361,11 @@ t_invocation_args() {
   local line; line="$(grep '^exec ' "$argsf" || true)"
   if printf '%s' "$line" | grep -q -- '--output-schema' \
      && printf '%s' "$line" | grep -q -- '-o ' \
-     && printf '%s' "$line" | grep -q -- '-s read-only' \
+     && ! printf '%s' "$line" | grep -q -- ' -s ' \
      && printf '%s' "$line" | grep -q -- ' -$' \
      && ! printf '%s' "$line" | grep -q -- '^exec review' \
      && ! printf '%s' "$line" | grep -q -- '--base'; then
-    ok "codex invoked as exec with --output-schema, -o, -s read-only, stdin marker"
+    ok "codex invoked as exec with --output-schema, -o, permission profile, stdin marker"
   else
     no "invocation args (line='$line')"
   fi
@@ -549,7 +549,7 @@ t_binary_disclosed() {
 t_secrets_never_sent() {
   local repo; repo="$(make_repo)"
   mkdir "$repo/sub"
-  local f; for f in .env sub/.env.local sub/server.PEM id_ed25519 credentials.json; do echo SECRETSENTINEL > "$repo/$f"; done
+  local f; for f in .env sub/.env.local sub/server.PEM id_ed25519 credentials.json .envrc prod.env sub/x.tfvars .git-credentials; do echo SECRETSENTINEL > "$repo/$f"; done
   echo 'KEEPSENTINEL' > "$repo/credentials.rs"
   local sf; sf="$(mktemp)"
   CODEX_STUB_STDIN_FILE="$sf" run "$repo" "$INTENT_OK" -- --base main --no-exclude
@@ -569,6 +569,81 @@ t_untracked_listed_on_stderr() {
   if printf '%s' "$ERR" | grep -qi 'untracked' && printf '%s' "$ERR" | grep -q '  scratch.txt'; then ok "included untracked files are listed on stderr"; else no "untracked listing (err=$ERR)"; fi
 }
 
+t_special_filenames_included() {
+  local repo; repo="$(make_repo)"
+  echo "GREEKSENTINEL" > "$repo/αρχείο.txt"; echo "QUOTESENTINEL" > "$repo/a\"b	c.txt"
+  local sf; sf="$(mktemp)"
+  CODEX_STUB_STDIN_FILE="$sf" run "$repo" "$INTENT_OK" -- --base main
+  if grep -q '^+GREEKSENTINEL' "$sf" && grep -q '^+QUOTESENTINEL' "$sf"; then ok "untracked files with special names are reviewed"; else no "special filenames (rc=$RC err=$ERR)"; fi
+  rm -f "$sf"
+}
+
+t_unreadable_untracked_fails() {
+  local repo; repo="$(make_repo)"
+  echo x > "$repo/locked.txt"; chmod 000 "$repo/locked.txt"
+  run "$repo" "$INTENT_OK" -- --base main
+  if [ "$RC" -eq 3 ] && printf '%s' "$ERR" | grep -q 'locked.txt'; then ok "an unreadable untracked file fails loud (3)"; else no "unreadable untracked (rc=$RC err=$ERR)"; fi
+  chmod 600 "$repo/locked.txt"
+}
+
+t_nested_repo_disclosed() {
+  local repo; repo="$(make_repo)"
+  git clone -q "$repo" "$repo/nested"
+  run "$repo" "$INTENT_OK" -- --base main
+  if [ "$RC" -eq 0 ] && printf '%s' "$ERR" | sed -n '/NOT reviewed/,$p' | grep -q '  nested/'; then ok "nested repositories are disclosed as not reviewed"; else no "nested repo (rc=$RC err=$ERR)"; fi
+}
+
+t_submodule_bump_visible() {
+  local repo; repo="$(make_repo)"
+  git clone -q "$repo" "$repo/sub"
+  (
+    cd "$repo"
+    git checkout -q main
+    printf '[submodule "sub"]\n\tpath = sub\n\turl = ./x\n\tignore = all\n' > .gitmodules
+    git add .gitmodules sub 2>/dev/null; git commit -q -m sub
+    git checkout -q -b bump
+    cd sub
+    git config user.email t@t.t; git config user.name t
+    git commit -q --allow-empty -m bump
+  )
+  local sf; sf="$(mktemp)"
+  CODEX_STUB_STDIN_FILE="$sf" run "$repo" "$INTENT_OK" -- --base main
+  if grep -q '^+Subproject commit' "$sf"; then ok "a submodule bump is visible despite ignore = all"; else no "submodule bump (rc=$RC err=$ERR)"; fi
+  rm -f "$sf"
+}
+
+t_tracked_diff_failure_fails() {
+  local repo bin; repo="$(make_repo)"; bin="$(mktemp -d)"
+  echo x > "$repo/extra.txt"
+  # Emulates a git too old for --attr-source.
+  printf '#!/bin/sh\ncase "$1" in --attr-source=*) echo "unknown option" >&2; exit 129;; esac\nexec %s "$@"\n' "$(command -v git)" > "$bin/git"
+  chmod +x "$bin/git"
+  local PATH="$bin:$PATH"
+  run "$repo" "$INTENT_OK" -- --base main
+  if [ "$RC" -eq 3 ] && printf '%s' "$ERR" | grep -q 'assemble the diff'; then ok "a failing git diff is never treated as an empty diff (3)"; else no "diff failure (rc=$RC err=$ERR)"; fi
+}
+
+t_sandbox_denies_secrets() {
+  local repo; repo="$(make_repo)"
+  local argsf; argsf="$(mktemp)"
+  CODEX_STUB_ARGS_FILE="$argsf" run "$repo" "$INTENT_OK" -- --base main
+  local line root; line="$(grep '^exec ' "$argsf")"; root="$(git -C "$repo" rev-parse --show-toplevel)"
+  if printf '%s' "$line" | grep -qF "\"$root/**/.env*\"=\"deny\"" \
+     && printf '%s' "$line" | grep -qF '":root"="read"' \
+     && printf '%s' "$line" | grep -qF 'default_permissions="codex_review"'; then
+    ok "codex sandbox denies reads of secret-looking files"
+  else
+    no "sandbox secrets (line='$line')"
+  fi
+  rm -f "$argsf"
+}
+
+t_special_filenames_included
+t_unreadable_untracked_fails
+t_nested_repo_disclosed
+t_submodule_bump_visible
+t_tracked_diff_failure_fails
+t_sandbox_denies_secrets
 t_untrusted_nonce_delimiters
 t_plan_mode_nonce_delimiters
 t_excluded_names_are_untrusted
