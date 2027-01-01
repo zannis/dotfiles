@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Test stub for codex. Records argv (and optionally stdin) and emulates the
+# subcommands the script uses: `login status`, `debug models` and `exec`.
+set -euo pipefail
+
+if [ -n "${CODEX_STUB_ARGS_FILE:-}" ]; then
+  printf '%s\n' "$*" >> "$CODEX_STUB_ARGS_FILE"
+fi
+
+case "${1:-}" in
+  login)
+    # `codex login status`
+    exit 0
+    ;;
+  debug)
+    # `codex debug models`
+    if [ -n "${CODEX_STUB_MODELS_FAIL:-}" ]; then
+      echo "stub: simulated catalog failure" >&2
+      exit 1
+    fi
+    default_models='{"models":[{"slug":"gpt-6-astra","visibility":"list"}]}'
+    printf '%s\n' "${CODEX_STUB_MODELS_JSON:-$default_models}"
+    exit 0
+    ;;
+  exec)
+    # `codex exec --output-schema <f> -o <out> -s read-only -`
+    out=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -o) out="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    # Capture stdin (the full prompt) if asked, else drain it so the pipe is happy.
+    if [ -n "${CODEX_STUB_STDIN_FILE:-}" ]; then
+      cat > "$CODEX_STUB_STDIN_FILE" || true
+    else
+      cat >/dev/null || true
+    fi
+    # Emulate codex chatter so tests can assert it does not reach stderr.
+    echo "stub: codex event stream line" >&2
+    echo "stub: codex event stream line (stdout)"
+    # Mutate the repo mid-run, to exercise the staleness guard.
+    if [ -n "${CODEX_STUB_TOUCH:-}" ]; then
+      echo "mutated-during-review" >> "$CODEX_STUB_TOUCH"
+    fi
+    # Outlive the caller's timeout. /bin/sleep by absolute path so a PATH or
+    # shell alias cannot shorten it.
+    if [ -n "${CODEX_STUB_HANG:-}" ]; then
+      /bin/sleep "$CODEX_STUB_HANG"
+    fi
+    # Simulate a codex failure (e.g. network/auth/sandbox error) when asked.
+    if [ -n "${CODEX_STUB_FAIL:-}" ]; then
+      echo "stub: simulated codex failure" >&2
+      exit 1
+    fi
+    if [ -n "$out" ]; then
+      if [ -n "${CODEX_STUB_TRUNCATE:-}" ]; then
+        printf '%s' '{"summary":"truncated","findings":[{"id":"F1"' > "$out"
+      elif [ -n "${CODEX_STUB_OUT_JSON:-}" ]; then
+        printf '%s' "$CODEX_STUB_OUT_JSON" > "$out"
+      else
+        printf '%s' '{"summary":"stub review","findings":[{"id":"F1","kind":"defect","severity":"low","confidence":"high","title":"stub finding","file":"file.txt","line":1,"rationale":"because","suggestion":"do x"}]}' > "$out"
+      fi
+    fi
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac

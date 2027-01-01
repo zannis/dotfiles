@@ -13,6 +13,7 @@
 # Skills I maintain myself are allow-listed one by one. The autonomous set the
 # agent runner carries lives in onlybots-gr/onlybots (skills/).
 /.claude/skills/*
+!/.claude/skills/codex-review/
 !/.claude/skills/pr-review/
 
 # secret-bearing config — auth tokens / DB credentials, never track
